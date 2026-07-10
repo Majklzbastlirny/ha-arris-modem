@@ -12,6 +12,7 @@ Home Assistant custom integration scraping ARRIS Touchstone cable modems (CM820S
 
 ## Invariants — do not break
 
+- **Never lower the 30 s scan-interval floor in `coordinator.py`.** Polling these modems too often (e.g. every 5 s) crashes them until power-cycled — owner confirmed on two separate CM820S units. This is a device-safety guard, not a tunable.
 - **Never change existing `unique_id` formats or entity names.** Users (including the owner) have >1 month of recorded history keyed on them.
 - **Event priming**: the first successful poll marks all existing log entries as seen and reports 0 new events (`_events_primed`). Without it, every HA restart floods T3/T4 counters and falsely trips Link degraded (confirmed with real history data). Don't "simplify" it away.
 - **Monotonic time** (`time.monotonic()`) for rate deltas and rolling windows — the modem's own clock is broken (stuck in 1970, ToD never syncs) and wall clock can jump.

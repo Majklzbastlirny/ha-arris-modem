@@ -462,7 +462,9 @@ class ArrisCoordinator(DataUpdateCoordinator[ArrisData]):
             hass,
             logger=_LOGGER,
             name="arris_modem",
-            update_interval=timedelta(seconds=max(5, int(scan_interval_s))),
+            # Hard floor: polling these modems too aggressively (e.g. every 5 s)
+            # reliably crashes them until power-cycled (confirmed on two CM820S units).
+            update_interval=timedelta(seconds=max(30, int(scan_interval_s))),
         )
 
     def _mark_event_seen(self, fp: Tuple[str, str, str, str]) -> bool:

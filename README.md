@@ -47,7 +47,7 @@ Copy `custom_components/arris_modem/` into your HA `config/custom_components/` a
 | Option | Default | Notes |
 |---|---|---|
 | Host | `192.168.100.1` | Standard DOCSIS modem IP; works behind a router in bridge mode |
-| Scan interval | 60 s | Modem responds in ~1 s; don't go below ~15 s |
+| Scan interval | 60 s | **Do not poll aggressively — it crashes the modem** (see quirks). The integration enforces a 30 s floor. |
 | HTTP timeout | 10 s | These modems occasionally take >5 s to respond |
 | Compute rates | on | Per-second FEC/octet rates from counter deltas |
 
@@ -55,7 +55,8 @@ Alarm thresholds (options dialog, defaults in parentheses): DS SNR degraded (<33
 
 ## Quirks of these modems (handled)
 
-- **Broken clock**: ToD sync often fails, so the modem's clock and event timestamps live in 1970. Event de-duplication doesn't rely on real time; the "Last boot" sensor derives boot time from uptime instead.
+- ⚠️ **Polling too often crashes the modem.** On FW 9.1.103S5M, scraping the status pages too frequently (e.g. every 5 s) doesn't just slow the modem down — it **will** crash it, requiring a power-cycle to recover. Confirmed on two separate CM820S units. The 60 s default has run for a month without issue, and the integration refuses intervals below 30 s.
+- **Broken clock**: ToD sync fails (most likely the ISP stopped answering ToD requests — it used to work years ago), so the modem's clock and event timestamps live in 1970. Event de-duplication doesn't rely on real time; the "Last boot" sensor derives boot time from uptime instead.
 - **Malformed HTML**: unclosed table rows in the upstream table.
 - **Event log holds only ~20 entries**: during an event storm (>20 events per poll) the overflow is lost — counters are a lower bound.
 - **FEC counters reset** occasionally without a reboot (channel re-lock); negative deltas are dropped rather than producing rate spikes.
