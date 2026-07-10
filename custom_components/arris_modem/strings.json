@@ -1,0 +1,36 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Arris DOCSIS Modem",
+        "data": {
+          "host": "Host (modem IP address)",
+          "scan_interval": "Scan interval (seconds)",
+          "timeout": "HTTP timeout (seconds)",
+          "enable_rates": "Compute per-second rates (Correcteds/Uncorrectables/Octets)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This modem is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Arris DOCSIS Modem options",
+        "data": {
+          "scan_interval": "Scan interval (seconds)",
+          "timeout": "HTTP timeout (seconds)",
+          "enable_rates": "Compute per-second rates (Correcteds/Uncorrectables/Octets)",
+          "thr_ds_snr_degraded": "Degraded: DS SNR below (dB)",
+          "thr_ds_snr_critical": "Critical: DS SNR below (dB)",
+          "thr_us_pwr_degraded": "Degraded: US TX power above (dBmV)",
+          "thr_us_pwr_critical": "Critical: US TX power above (dBmV)",
+          "thr_uncorr_degraded": "Degraded: uncorrectables rate above (1/s)",
+          "thr_uncorr_critical": "Critical: uncorrectables rate above (1/s)"
+        }
+      }
+    }
+  }
+}

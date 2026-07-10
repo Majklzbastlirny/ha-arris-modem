@@ -1,0 +1,10 @@
+# local sample data (HAR contains MACs/serial, CSV is 64 MB)
+Sample data/
+*.har
+
+# python
+__pycache__/
+*.py[cod]
+
+# local tooling
+.claude/
