@@ -19,6 +19,10 @@ from .const import DOMAIN
 from .coordinator import (
     ArrisCoordinator,
     ArrisData,
+    _channel_label,
+    _is_valid_ds_row,
+    _is_valid_us_row,
+    _parse_float_prefix as _to_float,
     build_device_info,
     classify_event,
     clean_event_desc,
@@ -35,18 +39,6 @@ def _slug(s: str) -> str:
     return s.strip("_")
 
 
-def _to_float(s: str) -> Optional[float]:
-    if not s:
-        return None
-    m = re.match(r"^([+-]?\d+(?:\.\d+)?)", s.strip())
-    if not m:
-        return None
-    try:
-        return float(m.group(1))
-    except Exception:
-        return None
-
-
 def _to_int(s: str) -> Optional[int]:
     if not s:
         return None
@@ -59,36 +51,11 @@ def _to_int(s: str) -> Optional[int]:
         return None
 
 
-def _channel_label(row: Dict[str, str]) -> str:
-    return row.get("", "") or row.get(" ", "") or ""
-
-
 def _find_row_by_label(rows: List[Dict[str, str]], label: str) -> Optional[Dict[str, str]]:
     for r in rows:
         if _channel_label(r) == label:
             return r
     return None
-
-
-def _is_valid_ds_row(row: Dict[str, str]) -> bool:
-    lbl = _channel_label(row)
-    return (
-        bool(lbl and lbl.lower().startswith("downstream"))
-        and _to_float(row.get("DCID", "")) is not None
-        and "mhz" in (row.get("Freq", "") or "").lower()
-        and _to_float(row.get("Power", "")) is not None
-        and _to_float(row.get("SNR", "")) is not None
-    )
-
-
-def _is_valid_us_row(row: Dict[str, str]) -> bool:
-    lbl = _channel_label(row)
-    return (
-        bool(lbl and lbl.lower().startswith("upstream"))
-        and _to_float(row.get("UCID", "")) is not None
-        and "mhz" in (row.get("Freq", "") or "").lower()
-        and _to_float(row.get("Power", "")) is not None
-    )
 
 
 def _bits_per_symbol(mod: str) -> Optional[int]:
@@ -508,9 +475,12 @@ class ArrisEventsNewTotalSensor(ArrisBase, RestoreEntity):
     @callback
     def _handle_coordinator_update(self) -> None:
         # Coordinator reports 0 for the priming poll, so every increment is real.
-        inc = int(self.coordinator.data.new_events_count or 0)
-        if inc > 0:
-            self._total += inc
+        # A failed refresh notifies listeners once with the previous poll's
+        # stale data - don't count those events a second time.
+        if self.coordinator.last_update_success:
+            inc = int(self.coordinator.data.new_events_count or 0)
+            if inc > 0:
+                self._total += inc
         self.async_write_ha_state()
 
     @property
@@ -541,9 +511,12 @@ class ArrisEventTotalByTypeSensor(ArrisBase, RestoreEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        inc = int((self.coordinator.data.new_events_breakdown or {}).get(self._t, 0))
-        if inc > 0:
-            self._total += inc
+        # A failed refresh notifies listeners once with the previous poll's
+        # stale data - don't count those events a second time.
+        if self.coordinator.last_update_success:
+            inc = int((self.coordinator.data.new_events_breakdown or {}).get(self._t, 0))
+            if inc > 0:
+                self._total += inc
         self.async_write_ha_state()
 
     @property

@@ -22,7 +22,7 @@ The HTML these modems produce is genuinely malformed (unclosed `<tr>` tags), so 
 - `event.…_docsis_event` — fires once per new modem log entry (each shows in the Logbook), typed `T3` / `T4` / `ToD_NoResponse` / `RangingRetriesExhausted` / `other`, plus `ModemReboot` when an uptime drop is detected
 - "Last event" sensor with the log message as plain text
 - New/rolling-15-min/total counters per event type (totals survive HA restarts)
-- Startup is *primed*: entries already in the log when HA starts are not counted as new (no false alarms after a restart)
+- Startup is *primed*: entries already in the log when HA starts are not counted as new (no false alarms after a restart). Priming re-runs after a detected modem reboot — the clock free-runs from a 1970 epoch, so post-reboot timestamps can repeat pre-reboot ones. Events sharing a 1-minute timestamp are deduplicated per occurrence, so same-minute duplicates each count exactly once
 
 **Binary sensors**:
 - **Link degraded** / **Link critical** — sustained-condition alarms combining SNR, upstream TX power, uncorrectables rate and T3/T4 activity. All six thresholds are **configurable in the options dialog** and apply without an HA restart.
@@ -47,7 +47,7 @@ Copy `custom_components/arris_modem/` into your HA `config/custom_components/` a
 | Option | Default | Notes |
 |---|---|---|
 | Host | `192.168.100.1` | Standard DOCSIS modem IP; works behind a router in bridge mode |
-| Scan interval | 60 s | **Do not poll aggressively — it crashes the modem** (see quirks). The integration enforces a 30 s floor. |
+| Scan interval | 60 s | **Do not poll aggressively — it crashes the modem** (see quirks). Intervals below 30 s are rejected in the configuration dialog (and clamped as a backstop). |
 | HTTP timeout | 10 s | These modems occasionally take >5 s to respond |
 | Compute rates | on | Per-second FEC/octet rates from counter deltas |
 

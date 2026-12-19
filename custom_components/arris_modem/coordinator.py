@@ -23,6 +23,11 @@ from .const import DOMAIN, STATUS_PATH, EVENT_PATH, VERS_PATH, VERS_REFRESH_SECO
 _LOGGER = logging.getLogger(__name__)
 MAX_SEEN_EVENTS = 2048
 
+# Event identity for dedup: (fingerprint, occurrence index within one poll).
+# The modem's timestamps have 1-minute resolution and descriptions repeat
+# verbatim, so several log rows can share one fingerprint.
+EventIdentity = Tuple[Tuple[str, str, str, str], int]
+
 
 class _HTMLNode:
     """Small DOM node with the subset of HTML traversal behavior we need."""
@@ -422,6 +427,7 @@ class ArrisCoordinator(DataUpdateCoordinator[ArrisData]):
     def __init__(
         self,
         hass: HomeAssistant,
+        config_entry: ConfigEntry,
         host: str,
         scan_interval_s: int,
         timeout_s: float,
@@ -432,8 +438,8 @@ class ArrisCoordinator(DataUpdateCoordinator[ArrisData]):
         self._session = async_get_clientsession(hass)
         self._enable_rates = enable_rates
 
-        self._seen_events: Set[Tuple[str, str, str, str]] = set()
-        self._seen_event_order: Deque[Tuple[str, str, str, str]] = deque()
+        self._seen_events: Set[EventIdentity] = set()
+        self._seen_event_order: Deque[EventIdentity] = deque()
         # Events already in the log at startup are historical, not new.
         # Without this, every HA restart floods the "new events" counters
         # and can falsely trip the Link degraded/critical binary sensors.
@@ -462,12 +468,15 @@ class ArrisCoordinator(DataUpdateCoordinator[ArrisData]):
             hass,
             logger=_LOGGER,
             name="arris_modem",
+            # Pass the entry explicitly: relying on the ContextVar auto-detection
+            # is flagged by HA (frame.report_usage, breaks_in_ha_version 2026.8).
+            config_entry=config_entry,
             # Hard floor: polling these modems too aggressively (e.g. every 5 s)
             # reliably crashes them until power-cycled (confirmed on two CM820S units).
             update_interval=timedelta(seconds=max(30, int(scan_interval_s))),
         )
 
-    def _mark_event_seen(self, fp: Tuple[str, str, str, str]) -> bool:
+    def _mark_event_seen(self, fp: EventIdentity) -> bool:
         if fp in self._seen_events:
             return False
 
@@ -641,6 +650,16 @@ class ArrisCoordinator(DataUpdateCoordinator[ArrisData]):
         if uptime_s is not None:
             self._last_uptime_s = uptime_s
 
+        if modem_rebooted:
+            # The modem clock free-runs from a 1970 epoch, so after a reboot
+            # event timestamps (and thus fingerprints) can repeat. Drop the
+            # dedup history and re-prime: post-reboot events must not be lost
+            # to collisions with pre-reboot fingerprints, and a log that
+            # survived the reboot must not be re-counted as new either.
+            self._seen_events.clear()
+            self._seen_event_order.clear()
+            self._events_primed = False
+
         # --- HW/FW versions (cheap page, but nearly static -> refresh every 6 h) ---
         if self._versions_mono is None or (mono - self._versions_mono) > VERS_REFRESH_SECONDS:
             try:
@@ -685,12 +704,18 @@ class ArrisCoordinator(DataUpdateCoordinator[ArrisData]):
         if events_tbl:
             was_primed = self._events_primed
             h, rows = _parse_table(events_tbl)
+            # Occurrence counter per fingerprint within this poll (see
+            # EventIdentity): duplicates sharing a 1-minute timestamp must
+            # each be counted exactly once.
+            occurrences: Dict[Tuple[str, str, str, str], int] = {}
             for r in rows:
                 d = _row_to_dict(h, r)
                 events.append(d)
 
                 fp = _fingerprint_event(d)
-                if self._mark_event_seen(fp) and was_primed:
+                occ = occurrences.get(fp, 0)
+                occurrences[fp] = occ + 1
+                if self._mark_event_seen((fp, occ)) and was_primed:
                     new_count += 1
                     new_events.append(d)
 
@@ -700,7 +725,10 @@ class ArrisCoordinator(DataUpdateCoordinator[ArrisData]):
 
             if events:
                 last_event = events[-1]
-            self._events_primed = True
+                # Only prime once there is something to prime: an empty log
+                # (e.g. right after a modem reboot) must not complete priming,
+                # or the next poll would flood every entry as "new".
+                self._events_primed = True
 
         # store breakdown for rolling window
         self._ev_hist.append((mono, new_breakdown))

@@ -26,16 +26,13 @@ from .const import (
     WINDOW_DEGRADED_MINUTES,
     WINDOW_RANGING_MINUTES,
 )
-from .coordinator import ArrisCoordinator, build_device_info
+from .coordinator import ArrisCoordinator, _parse_float_prefix, build_device_info
 
 
 def _ds_snr_min(coordinator: ArrisCoordinator) -> Optional[float]:
     m = None
     for r in coordinator.data.downstream or []:
-        try:
-            snr = float(str(r.get("SNR", "")).split()[0])
-        except Exception:
-            snr = None
+        snr = _parse_float_prefix(r.get("SNR", ""))
         if snr is None:
             continue
         if m is None or snr < m:
@@ -46,10 +43,7 @@ def _ds_snr_min(coordinator: ArrisCoordinator) -> Optional[float]:
 def _us_pwr_max(coordinator: ArrisCoordinator) -> Optional[float]:
     m = None
     for r in coordinator.data.upstream or []:
-        try:
-            p = float(str(r.get("Power", "")).split()[0])
-        except Exception:
-            p = None
+        p = _parse_float_prefix(r.get("Power", ""))
         if p is None:
             continue
         if m is None or p > m:
@@ -182,8 +176,11 @@ class ArrisLinkDegradedBinary(ArrisBinaryBase):
         }
 
     def _handle_coordinator_update(self) -> None:
-        info = self._condition()
-        self._streak = self._streak + 1 if info["condition"] else 0
+        # Only advance the streak on successful refreshes: a failed refresh
+        # notifies listeners once with the previous poll's (stale) data.
+        if self.coordinator.last_update_success:
+            info = self._condition()
+            self._streak = self._streak + 1 if info["condition"] else 0
         super()._handle_coordinator_update()
 
     @property
@@ -251,8 +248,11 @@ class ArrisLinkCriticalBinary(ArrisBinaryBase):
         }
 
     def _handle_coordinator_update(self) -> None:
-        info = self._condition()
-        self._streak = self._streak + 1 if info["condition"] else 0
+        # Only advance the streak on successful refreshes: a failed refresh
+        # notifies listeners once with the previous poll's (stale) data.
+        if self.coordinator.last_update_success:
+            info = self._condition()
+            self._streak = self._streak + 1 if info["condition"] else 0
         super()._handle_coordinator_update()
 
     @property

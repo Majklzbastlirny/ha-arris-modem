@@ -39,6 +39,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     coordinator = ArrisCoordinator(
         hass,
+        config_entry=entry,
         host=host,
         scan_interval_s=int(scan_interval),
         timeout_s=float(timeout),

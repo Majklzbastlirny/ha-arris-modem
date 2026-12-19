@@ -13,6 +13,8 @@ a single immutable `ArrisData` snapshot.
 
 - `coordinator.py` — everything stateful. Fetches `status_cgi` + `event_cgi` in parallel each
   poll via HA's shared aiohttp session, plus `vers_cgi` every 6 h (cached; failure non-fatal).
+  Takes `config_entry` explicitly and passes it to `DataUpdateCoordinator` (HA flags ContextVar
+  auto-detection via `frame.report_usage`, breaks_in_ha_version 2026.8).
   Contains the tolerant HTML parser, all parsing helpers (`parse_uptime_seconds`,
   `_parse_versions`, `classify_event`, `clean_event_desc`), event dedup with startup priming,
   per-second rate computation, rolling 15-min event windows, channel-map change detection,
@@ -49,7 +51,18 @@ a single immutable `ArrisData` snapshot.
 - **Event priming**: the first successful poll marks all existing log entries as seen and
   reports 0 new events (`_events_primed`). Without it, every HA restart floods T3/T4 counters
   and falsely trips Link degraded for ~15 min (confirmed in the owner's real history data).
-  Don't "simplify" it away.
+  Don't "simplify" it away. Priming only completes when the log is non-empty, and re-runs
+  after a detected reboot (dedup history cleared) because the free-running 1970 clock makes
+  post-reboot timestamps repeat pre-reboot ones.
+- **Event identity is (fingerprint, occurrence index within the poll)** — modem timestamps have
+  1-minute resolution and descriptions repeat verbatim, so bare fingerprints collide for
+  same-minute duplicates and would silently drop events. Keep the occurrence tagging in
+  `_async_update_data`.
+- **Entity `_handle_coordinator_update` overrides must check
+  `coordinator.last_update_success`** before processing data — a refresh that fails after a
+  success still notifies listeners once, with the previous poll's stale data in
+  `coordinator.data`. Without the guard, logbook events re-fire, restore-totals double-count
+  and alarm streaks advance on stale data (once per outage onset).
 - **Monotonic time** (`time.monotonic()`) for rate deltas and rolling windows — the modem's
   clock is stuck in 1970 (ISP stopped answering ToD; it worked years ago) and wall clock can
   jump (NTP/DST).
@@ -63,15 +76,25 @@ a single immutable `ArrisData` snapshot.
 
 ## Testing without Home Assistant
 
-There is no HA installed here. Pattern used so far: stub the `homeassistant.*` modules in
-`sys.modules` (including `helpers.aiohttp_client`, `helpers.device_registry`,
-`config_entries`), `exec` `coordinator.py` with `from .const import` rewritten to
-`from const import`, then feed saved HTML through `_async_update_data` with a monkeypatched
-`_fetch_text`. This exercises priming, dedup, rates, counter resets, reboot detection and
-version parsing end-to-end. Real page samples can be fetched live from the modem at
-`http://192.168.100.1/cgi-bin/{status_cgi,event_cgi,vers_cgi}` (owner's LAN; ~1 s response —
-and remember the crash warning: don't hammer it). `python -m py_compile` every touched file at
-minimum; validate `strings.json`/`en.json` as JSON after edits.
+Real Home Assistant is importable on the Windows Python. Two environments exist (both
+ gitignored under `.claude/`): the user site-packages install (2026.2.3) and a full
+**2026.12.2** tree extracted at `.claude/ha2026122/` (owner's production version; run tests
+with `PYTHONPATH=.claude/ha2026122 python .claude/test_arris.py new|old`). Note: pip's
+*install* phase hangs on this machine (slow I/O) — install HA versions by
+`pip download` + manual `zipfile.extractall` instead. HA >= 2026.3 needs Python >= 3.14.2;
+`pip download --ignore-requires-python` works around that for pure-cp314 wheels. `.claude/test_arris.py` (gitignored) runs the integration
+against the **real** HA classes: `python .claude/test_arris.py new|old` feeds saved live samples
+from `.claude/test_samples/` through `_async_update_data` (priming, dedup, reboot re-prime,
+rates) and exercises the entity `_handle_coordinator_update` guards directly; `old` runs the
+HEAD version extracted to `.claude/old_version/` for before/after comparison. When HA is not
+importable, the older pattern also works: stub the `homeassistant.*` modules in `sys.modules`
+(including `helpers.aiohttp_client`, `helpers.device_registry`, `config_entries`), `exec`
+`coordinator.py` with `from .const import` rewritten to `from const import`, then feed saved
+HTML through `_async_update_data` with a monkeypatched `_fetch_text`. Real page samples can be
+fetched live from the modem at `http://192.168.100.1/cgi-bin/{status_cgi,event_cgi,vers_cgi}`
+(owner's LAN; ~1 s response — and remember the crash warning: don't hammer it).
+`python -m py_compile` every touched file at minimum; validate `strings.json`/`en.json` as JSON
+after edits.
 
 `Sample data/` (gitignored) holds a HAR and a month of exported HA history CSV — useful for
 validating behavior changes against reality (that CSV is how the restart-flood bug was proven).

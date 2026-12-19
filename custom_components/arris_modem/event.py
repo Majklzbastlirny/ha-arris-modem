@@ -44,27 +44,32 @@ class ArrisDocsisEventEntity(CoordinatorEntity[ArrisCoordinator], EventEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        if self.coordinator.data.modem_rebooted:
-            self._trigger_event(
-                EVENT_TYPE_REBOOT,
-                {
-                    "message": "Modem uptime dropped - reboot detected",
-                    "uptime_seconds": self.coordinator.data.uptime_seconds,
-                },
-            )
-            self.async_write_ha_state()
-        for ev in self.coordinator.data.new_events or []:
-            desc = ev.get("Description", "")
-            self._trigger_event(
-                classify_event(desc) or EVENT_TYPE_OTHER,
-                {
-                    "message": clean_event_desc(desc),
-                    "description_raw": desc,
-                    "event_id": ev.get("Event ID"),
-                    "event_level": ev.get("Event Level"),
-                    "modem_time": ev.get("Date Time"),
-                },
-            )
-            # write per trigger so multiple events in one poll each get recorded
-            self.async_write_ha_state()
+        # A refresh that fails after a success still notifies listeners once,
+        # with the previous poll's data in coordinator.data. Only process
+        # events on successful refreshes or every outage would re-fire the
+        # last poll's events (duplicate Logbook entries).
+        if self.coordinator.last_update_success:
+            if self.coordinator.data.modem_rebooted:
+                self._trigger_event(
+                    EVENT_TYPE_REBOOT,
+                    {
+                        "message": "Modem uptime dropped - reboot detected",
+                        "uptime_seconds": self.coordinator.data.uptime_seconds,
+                    },
+                )
+                self.async_write_ha_state()
+            for ev in self.coordinator.data.new_events or []:
+                desc = ev.get("Description", "")
+                self._trigger_event(
+                    classify_event(desc) or EVENT_TYPE_OTHER,
+                    {
+                        "message": clean_event_desc(desc),
+                        "description_raw": desc,
+                        "event_id": ev.get("Event ID"),
+                        "event_level": ev.get("Event Level"),
+                        "modem_time": ev.get("Date Time"),
+                    },
+                )
+                # write per trigger so multiple events in one poll each get recorded
+                self.async_write_ha_state()
         super()._handle_coordinator_update()

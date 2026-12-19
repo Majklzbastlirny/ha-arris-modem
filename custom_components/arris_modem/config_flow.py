@@ -38,10 +38,15 @@ THRESHOLD_DEFAULTS = {
     CONF_THR_UNCORR_CRITICAL: THRESH_DS_UNCORR_RATE_CRITICAL,
 }
 
+# Hard floor matches the coordinator's device-safety clamp (polling these
+# modems faster crashes them) - validated here so the user gets feedback
+# instead of a silently clamped value.
+SCAN_INTERVAL_SCHEMA = vol.All(vol.Coerce(int), vol.Range(min=30))
+
 STEP_USER_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_HOST, default=DEFAULT_HOST): str,
-        vol.Required(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.Coerce(int),
+        vol.Required(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): SCAN_INTERVAL_SCHEMA,
         vol.Required(CONF_TIMEOUT, default=DEFAULT_TIMEOUT): vol.Coerce(float),
         vol.Required(CONF_ENABLE_RATES, default=DEFAULT_ENABLE_RATES): bool,
     }
@@ -78,7 +83,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             return self.config_entry.options.get(key, self.config_entry.data.get(key, fallback))
 
         schema_dict = {
-            vol.Required(CONF_SCAN_INTERVAL, default=_current(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)): vol.Coerce(int),
+            vol.Required(CONF_SCAN_INTERVAL, default=_current(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)): SCAN_INTERVAL_SCHEMA,
             vol.Required(CONF_TIMEOUT, default=_current(CONF_TIMEOUT, DEFAULT_TIMEOUT)): vol.Coerce(float),
             vol.Required(CONF_ENABLE_RATES, default=_current(CONF_ENABLE_RATES, DEFAULT_ENABLE_RATES)): bool,
         }
